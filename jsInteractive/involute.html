@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>インボリュート歯車の噛み合い</title>
+<style>
+:root{--bg:#fff;--fg:#111;--gray:#777;--grid:#aaa;--red:#d62020;--panel:#f2f2f2;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#17181a;--fg:#eee;--gray:#999;--grid:#666;--red:#ff5a5a;--panel:#26282b}}
+:root[data-theme="dark"]{--bg:#17181a;--fg:#eee;--gray:#999;--grid:#666;--red:#ff5a5a;--panel:#26282b}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;padding:12px;background:var(--bg);color:var(--fg);font-family:system-ui,"Hiragino Sans","Yu Gothic",sans-serif}
+.ctl{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;background:var(--panel);padding:10px 12px;border-radius:8px;max-width:800px;margin:0 auto 10px}
+label{display:flex;gap:6px;align-items:center;font-size:14px}
+input[type=number]{width:70px;font-size:15px;padding:3px 5px;background:var(--bg);color:var(--fg);border:1px solid var(--gray);border-radius:4px}
+button{font-size:14px;padding:4px 12px;background:var(--bg);color:var(--fg);border:1px solid var(--gray);border-radius:4px;cursor:pointer}
+canvas{display:block;width:100%;max-width:800px;margin:0 auto}
+</style>
+</head>
+<body>
+<div class="ctl">
+  <label>num <input id="num" type="number" value="6" min="1" max="200" step="1"></label>
+  <label>num2 <input id="num2" type="number" value="13" min="1" max="200" step="1"></label>
+  <label>alpha <input id="alpha" type="number" value="1.1" min="0.1" max="6" step="0.1"></label>
+  <button id="pp">一時停止</button>
+</div>
+<canvas id="cv"></canvas>
+<div class="ctl">
+  <label>r : r2 = num : num2 </label>
+  <label>θ : θ2 = num2 : num </label>
+  <label>rθ = r2θ2 </label>
+</div>
+<script>
+const baser = 0.5, PERIOD = 12000; // 1周(2π)にかけるms
+const $ = id => document.getElementById(id);
+const cv = $('cv'), ctx = cv.getContext('2d');
+let P, running = true, phase = 0, last = null;
+
+const rot = (x, y, t) => [x*Math.cos(t) + y*Math.sin(t), -x*Math.sin(t) + y*Math.cos(t)];
+
+function readParams(){
+  let num = Math.max(1, Math.round(+$('num').value || 6));
+  let num2 = Math.max(1, Math.round(+$('num2').value || 13));
+  let alpha = Math.max(0.1, +$('alpha').value || 1.1);
+  const Theta = 2*Math.PI/num, Theta2 = 2*Math.PI/num2;
+  const r = baser*num, r2 = baser*num2;
+  const g2x = r + r2, g2y = -r*Theta*alpha;
+  const Rt = r*Math.hypot(1, Theta*alpha), Rt2 = r2*Math.hypot(1, Theta2*alpha);
+  const m = 2*baser;
+  const xmin = -Rt - m, xmax = g2x + Rt2 + m;
+  const ymin = Math.min(-Rt, g2y - Rt2) - m, ymax = Math.max(Rt, g2y + Rt2) + m;
+  P = {num, num2, alpha, Theta, Theta2, r, r2, g2x, g2y, xmin, xmax, ymin, ymax};
+  const dpr = window.devicePixelRatio || 1;
+  const W = Math.min(800, cv.parentElement.clientWidth - 24) || 800;
+  const H = Math.round(W*(ymax - ymin)/(xmax - xmin));
+  cv.width = W*dpr; cv.height = H*dpr; cv.style.height = H + 'px';
+  P.s = cv.width/(xmax - xmin); // 1単位あたりpx
+}
+const X = x => (x - P.xmin)*P.s, Y = y => (P.ymax - y)*P.s;
+const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+
+function circle(x, y, rad, o){
+  ctx.beginPath(); ctx.arc(X(x), Y(y), rad*P.s, 0, 2*Math.PI);
+  if (o.fill){ ctx.fillStyle = o.fill; ctx.fill(); } else { ctx.strokeStyle = o.stroke; ctx.lineWidth = 1.2; ctx.stroke(); }
+}
+function line(x1, y1, x2, y2, c){
+  ctx.beginPath(); ctx.moveTo(X(x1), Y(y1)); ctx.lineTo(X(x2), Y(y2)); ctx.strokeStyle = c; ctx.lineWidth = 1; ctx.stroke();
+}
+
+function draw(){
+  const {num, num2, alpha, Theta, Theta2, r, r2, g2x, g2y} = P;
+  const fg = css('--fg'), gray = css('--gray'), grid = css('--grid'), red = css('--red');
+  ctx.fillStyle = css('--bg'); ctx.fillRect(0, 0, cv.width, cv.height);
+
+  const th = 2*Math.PI*phase, th2 = th*num/num2;
+  // 円・中心
+  circle(0, 0, r, {stroke: gray}); circle(0, 0, 0.1, {stroke: fg});
+  circle(g2x, g2y, r2, {stroke: gray}); circle(g2x, g2y, 0.1, {stroke: fg});
+  // 作用線の枠
+  const d = -r*Theta*alpha;
+  line(r, 0, r, d, grid); line(0, 0, 0, d, grid); line(g2x, 0, g2x, d, grid);
+  line(0, 0, g2x, 0, grid); line(0, d, g2x, d, grid);
+
+  const M = 40; // 曲線の分割数
+  ctx.lineWidth = 2*(window.devicePixelRatio||1)*0.7; ctx.strokeStyle = fg; ctx.lineJoin = 'round';
+  // 歯車1
+  const a1 = Theta*alpha;
+  for (let n = 0; n < num; n++){
+    const nt = 2*Math.PI*n/num;
+    ctx.beginPath();
+    for (let k = 0; k <= M; k++){
+      const t = a1*k/M;
+      let [x, y] = [r*(Math.cos(t) + t*Math.sin(t)), r*(Math.sin(t) - t*Math.cos(t))];
+      [x, y] = rot(x, y, th); [x, y] = rot(x, y, nt);
+      k ? ctx.lineTo(X(x), Y(y)) : ctx.moveTo(X(x), Y(y));
+    }
+    ctx.stroke();
+  }
+  // 歯車2
+  const a2 = Theta2*alpha, base2 = -th2 + Math.PI + Theta2*alpha;
+  for (let n = 0; n < num2; n++){
+    const nt = 2*Math.PI*n/num2;
+    ctx.beginPath();
+    for (let k = 0; k <= M; k++){
+      const t = a2*k/M;
+      let [x, y] = [r2*(Math.cos(t) + t*Math.sin(t)), r2*(Math.sin(t) - t*Math.cos(t))];
+      [x, y] = rot(x, y, base2); [x, y] = rot(x, y, nt);
+      k ? ctx.lineTo(X(g2x + x), Y(g2y + y)) : ctx.moveTo(X(g2x + x), Y(g2y + y));
+    }
+    ctx.stroke();
+  }
+  // 接触点
+  const tht = th - Theta*Math.floor(th/Theta);
+  circle(r, -r*tht, 0.2, {fill: red});
+  if (tht < (alpha - 1)*Theta) circle(r, -r*(tht + Theta), 0.2, {fill: red});
+
+  // ラベル
+  const dpr = window.devicePixelRatio || 1;
+  ctx.font = (15*dpr) + 'px system-ui, "Hiragino Sans", "Yu Gothic", sans-serif';
+  ctx.lineJoin = 'round'; ctx.lineWidth = 4*dpr; ctx.strokeStyle = css('--bg'); ctx.fillStyle = fg;
+  const label = (s, x, y, align, base) => {
+    ctx.textAlign = align; ctx.textBaseline = base;
+    ctx.strokeText(s, X(x), Y(y)); ctx.fillText(s, X(x), Y(y));
+  };
+  const off = 4*dpr/P.s; // 線からの隙間(データ単位)
+  label('r', r/2, off, 'center', 'bottom');                    // 軸間の左側: 歯車1の半径
+  label('r\u2082', r + r2/2, off+d, 'center', 'bottom');          // 軸間の右側: 歯車2の半径
+  label('r\u03b8\u03b1', off, d/2, 'left', 'middle');       // 接触軌跡の長さ, 軸の高さのズレ
+  label('r\u2082\u03b8\u2082\u03b1', g2x + off, d/2, 'left', 'middle');     
+}
+
+function loop(ts){
+  if (last === null) last = ts;
+  if (running){ phase = (phase + (ts - last)/PERIOD) % 1; }
+  last = ts;
+  draw();
+  requestAnimationFrame(loop);
+}
+
+['num', 'num2', 'alpha'].forEach(id => $(id).addEventListener('input', readParams));
+$('pp').onclick = () => { running = !running; $('pp').textContent = running ? '一時停止' : '再生'; };
+window.addEventListener('resize', readParams);
+readParams();
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
