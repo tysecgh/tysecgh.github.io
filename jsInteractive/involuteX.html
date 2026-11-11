@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>インボリュート歯車の噛み合い</title>
+<style>
+:root{--bg:#fff;--fg:#111;--gray:#777;--grid:#aaa;--red:#d62020;--panel:#f2f2f2;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#17181a;--fg:#eee;--gray:#999;--grid:#666;--red:#ff5a5a;--panel:#26282b}}
+:root[data-theme="dark"]{--bg:#17181a;--fg:#eee;--gray:#999;--grid:#666;--red:#ff5a5a;--panel:#26282b}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;padding:12px;background:var(--bg);color:var(--fg);font-family:system-ui,"Hiragino Sans","Yu Gothic",sans-serif}
+.ctl{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;background:var(--panel);padding:10px 12px;border-radius:8px;max-width:800px;margin:0 auto 10px}
+label{display:flex;gap:6px;align-items:center;font-size:14px}
+input[type=number]{width:70px;font-size:15px;padding:3px 5px;background:var(--bg);color:var(--fg);border:1px solid var(--gray);border-radius:4px}
+button{font-size:14px;padding:4px 12px;background:var(--bg);color:var(--fg);border:1px solid var(--gray);border-radius:4px;cursor:pointer}
+canvas{display:block;width:100%;max-width:800px;margin:0 auto}
+</style>
+</head>
+<body>
+<div class="ctl">
+  <label>num <input id="num" type="number" value="6" min="1" max="200" step="1"></label>
+  <label>num2 <input id="num2" type="number" value="13" min="1" max="200" step="1"></label>
+  <label>alpha <input id="alpha" type="number" value="1.1" min="0.1" max="6" step="0.1"></label>
+  <button id="pp">一時停止</button>
+  <button id="gif">save as GIF</button>
+</div>
+<canvas id="cv"></canvas>
+<div class="ctl">
+  <label>r : r2 = num : num2 </label>
+  <label>θ : θ2 = num2 : num </label>
+  <label>rθ = r2θ2 </label>
+</div>
+<script>
+const baser = 0.5, PERIOD = 12000; // 1周(2π)にかけるms
+const $ = id => document.getElementById(id);
+const cv = $('cv'), ctx = cv.getContext('2d');
+let P, running = true, phase = 0, last = null, exporting = false;
+let DPR = window.devicePixelRatio || 1; // GIF出力中だけ1にする
+
+const rot = (x, y, t) => [x*Math.cos(t) + y*Math.sin(t), -x*Math.sin(t) + y*Math.cos(t)];
+
+function readParams(){
+  let num = Math.max(1, Math.round(+$('num').value || 6));
+  let num2 = Math.max(1, Math.round(+$('num2').value || 13));
+  let alpha = Math.max(0.1, +$('alpha').value || 1.1);
+  const Theta = 2*Math.PI/num, Theta2 = 2*Math.PI/num2;
+  const r = baser*num, r2 = baser*num2;
+  const g2x = r + r2, g2y = -r*Theta*alpha;
+  const Rt = r*Math.hypot(1, Theta*alpha), Rt2 = r2*Math.hypot(1, Theta2*alpha);
+  const m = 2*baser;
+  const xmin = -Rt - m, xmax = g2x + Rt2 + m;
+  const ymin = Math.min(-Rt, g2y - Rt2) - m, ymax = Math.max(Rt, g2y + Rt2) + m;
+  P = {num, num2, alpha, Theta, Theta2, r, r2, g2x, g2y, xmin, xmax, ymin, ymax};
+  const dpr = DPR;
+  const W = Math.min(800, cv.parentElement.clientWidth - 24) || 800;
+  const H = Math.round(W*(ymax - ymin)/(xmax - xmin));
+  cv.width = W*dpr; cv.height = H*dpr; cv.style.height = H + 'px';
+  P.s = cv.width/(xmax - xmin); // 1単位あたりpx
+}
+const X = x => (x - P.xmin)*P.s, Y = y => (P.ymax - y)*P.s;
+const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+
+function circle(x, y, rad, o){
+  ctx.beginPath(); ctx.arc(X(x), Y(y), rad*P.s, 0, 2*Math.PI);
+  if (o.fill){ ctx.fillStyle = o.fill; ctx.fill(); } else { ctx.strokeStyle = o.stroke; ctx.lineWidth = 1.2; ctx.stroke(); }
+}
+function line(x1, y1, x2, y2, c){
+  ctx.beginPath(); ctx.moveTo(X(x1), Y(y1)); ctx.lineTo(X(x2), Y(y2)); ctx.strokeStyle = c; ctx.lineWidth = 1; ctx.stroke();
+}
+
+function draw(){
+  const {num, num2, alpha, Theta, Theta2, r, r2, g2x, g2y} = P;
+  const fg = css('--fg'), gray = css('--gray'), grid = css('--grid'), red = css('--red');
+  ctx.fillStyle = css('--bg'); ctx.fillRect(0, 0, cv.width, cv.height);
+
+  const th = 2*Math.PI*phase, th2 = th*num/num2;
+  // 円・中心
+  circle(0, 0, r, {stroke: gray}); circle(0, 0, 0.1, {stroke: fg});
+  circle(g2x, g2y, r2, {stroke: gray}); circle(g2x, g2y, 0.1, {stroke: fg});
+  // 作用線の枠
+  const d = -r*Theta*alpha;
+  line(r, 0, r, d, grid); line(0, 0, 0, d, grid); line(g2x, 0, g2x, d, grid);
+  line(0, 0, g2x, 0, grid); line(0, d, g2x, d, grid);
+
+  const M = 40; // 曲線の分割数
+  ctx.lineWidth = 2*DPR*0.7; ctx.strokeStyle = fg; ctx.lineJoin = 'round';
+  // 歯車1
+  const a1 = Theta*alpha;
+  for (let n = 0; n < num; n++){
+    const nt = 2*Math.PI*n/num;
+    ctx.beginPath();
+    for (let k = 0; k <= M; k++){
+      const t = a1*k/M;
+      let [x, y] = [r*(Math.cos(t) + t*Math.sin(t)), r*(Math.sin(t) - t*Math.cos(t))];
+      [x, y] = rot(x, y, th); [x, y] = rot(x, y, nt);
+      k ? ctx.lineTo(X(x), Y(y)) : ctx.moveTo(X(x), Y(y));
+    }
+    ctx.stroke();
+  }
+  // 歯車2
+  const a2 = Theta2*alpha, base2 = -th2 + Math.PI + Theta2*alpha;
+  for (let n = 0; n < num2; n++){
+    const nt = 2*Math.PI*n/num2;
+    ctx.beginPath();
+    for (let k = 0; k <= M; k++){
+      const t = a2*k/M;
+      let [x, y] = [r2*(Math.cos(t) + t*Math.sin(t)), r2*(Math.sin(t) - t*Math.cos(t))];
+      [x, y] = rot(x, y, base2); [x, y] = rot(x, y, nt);
+      k ? ctx.lineTo(X(g2x + x), Y(g2y + y)) : ctx.moveTo(X(g2x + x), Y(g2y + y));
+    }
+    ctx.stroke();
+  }
+  // 接触点
+  const tht = th - Theta*Math.floor(th/Theta);
+  circle(r, -r*tht, 0.2, {fill: red});
+  if (tht < (alpha - 1)*Theta) circle(r, -r*(tht + Theta), 0.2, {fill: red});
+
+  // ラベル
+  const dpr = DPR;
+  ctx.font = (15*dpr) + 'px system-ui, "Hiragino Sans", "Yu Gothic", sans-serif';
+  ctx.lineJoin = 'round'; ctx.lineWidth = 4*dpr; ctx.strokeStyle = css('--bg'); ctx.fillStyle = fg;
+  const label = (s, x, y, align, base) => {
+    ctx.textAlign = align; ctx.textBaseline = base;
+    ctx.strokeText(s, X(x), Y(y)); ctx.fillText(s, X(x), Y(y));
+  };
+  const off = 4*dpr/P.s; // 線からの隙間(データ単位)
+  label('r', r/2, off, 'center', 'bottom');                    // 軸間の左側: 歯車1の半径
+  label('r\u2082', r + r2/2, off+d, 'center', 'bottom');          // 軸間の右側: 歯車2の半径
+  label('r\u03b8\u03b1', off, d/2, 'left', 'middle');       // 接触軌跡の長さ, 軸の高さのズレ
+  label('r\u2082\u03b8\u2082\u03b1', g2x + off, d/2, 'left', 'middle');     
+}
+
+function loop(ts){
+  if (last === null) last = ts;
+  if (running){ phase = (phase + (ts - last)/PERIOD) % 1; }
+  last = ts;
+  if (!exporting) draw();
+  requestAnimationFrame(loop);
+}
+
+['num', 'num2', 'alpha'].forEach(id => $(id).addEventListener('input', readParams));
+$('pp').onclick = () => { running = !running; $('pp').textContent = running ? '一時停止' : '再生'; };
+window.addEventListener('resize', () => { if (!exporting) readParams(); });
+
+// ---- GIF出力(外部ライブラリなし) ----
+function lzw(px){
+  const CLEAR = 256, EOI = 257, out = [];
+  let cur = 0, bits = 0, size = 9, next = 258, dict = new Map();
+  const emit = c => { cur |= c << bits; bits += size; while (bits >= 8){ out.push(cur & 255); cur >>>= 8; bits -= 8; } };
+  emit(CLEAR);
+  let prefix = px[0];
+  for (let i = 1; i < px.length; i++){
+    const k = px[i], key = prefix*256 + k, c = dict.get(key);
+    if (c !== undefined){ prefix = c; continue; }
+    emit(prefix);
+    if (next === 4096){ emit(CLEAR); dict.clear(); next = 258; size = 9; }
+    else { if (next >= (1 << size)) size++; dict.set(key, next++); }
+    prefix = k;
+  }
+  emit(prefix); emit(EOI);
+  if (bits > 0) out.push(cur & 255);
+  return out;
+}
+const tick = () => new Promise(r => setTimeout(r));
+
+async function saveGif(){
+  const N = 60, btn = $('gif'), ids = ['num', 'num2', 'alpha'];
+  const keep = {phase, running};
+  exporting = true; running = false; btn.disabled = true; ids.forEach(i => $(i).disabled = true);
+  try {
+    DPR = 1; readParams();                       // 等倍で書き出す
+    const w = cv.width, h = cv.height;
+    const key = (r, g, b) => ((r >> 3) << 10) | ((g >> 3) << 5) | (b >> 3);
+    // 1周目: 全フレームの色を数えてパレット(256色)を作る
+    const cnt = new Float64Array(32768), sum = [0, 1, 2].map(() => new Float64Array(32768));
+    for (let i = 0; i < N; i++){
+      phase = i/N; draw();
+      const dt = ctx.getImageData(0, 0, w, h).data;
+      for (let p = 0; p < dt.length; p += 4){
+        const k = key(dt[p], dt[p+1], dt[p+2]);
+        cnt[k]++; sum[0][k] += dt[p]; sum[1][k] += dt[p+1]; sum[2][k] += dt[p+2];
+      }
+      btn.textContent = `解析 ${i+1}/${N}`; await tick();
+    }
+    const ks = []; for (let k = 0; k < 32768; k++) if (cnt[k]) ks.push(k);
+    ks.sort((a, b) => cnt[b] - cnt[a]);
+    const pal = ks.slice(0, 256).map(k => [0, 1, 2].map(c => Math.round(sum[c][k]/cnt[k])));
+    const map = new Int16Array(32768).fill(-1);
+    const nearest = (r, g, b) => {
+      let best = 0, bd = 1e9;
+      for (let j = 0; j < pal.length; j++){
+        const q = pal[j], dd = (q[0]-r)**2 + (q[1]-g)**2 + (q[2]-b)**2;
+        if (dd < bd){ bd = dd; best = j; }
+      }
+      return best;
+    };
+    // ヘッダ
+    const u16 = v => [v & 255, v >> 8], ascii = s => [...s].map(c => c.charCodeAt(0));
+    const head = [...ascii('GIF89a'), ...u16(w), ...u16(h), 0xF7, 0, 0];
+    for (let j = 0; j < 256; j++) head.push(...(pal[j] || [0, 0, 0]));
+    head.push(0x21, 0xFF, 0x0B, ...ascii('NETSCAPE2.0'), 3, 1, 0, 0, 0); // 無限ループ
+    const parts = [Uint8Array.from(head)], delay = Math.round(PERIOD/N/10); // 1/100秒単位
+    // 2周目: 描画して色番号に変換し、LZW圧縮
+    for (let i = 0; i < N; i++){
+      phase = i/N; draw();
+      const dt = ctx.getImageData(0, 0, w, h).data, idx = new Uint8Array(w*h);
+      for (let p = 0, q = 0; p < dt.length; p += 4, q++){
+        const k = key(dt[p], dt[p+1], dt[p+2]);
+        let m = map[k]; if (m < 0) m = map[k] = nearest(dt[p], dt[p+1], dt[p+2]);
+        idx[q] = m;
+      }
+      const enc = lzw(idx);
+      parts.push(Uint8Array.from([0x21, 0xF9, 4, 4, ...u16(delay), 0, 0,
+                                  0x2C, 0, 0, 0, 0, ...u16(w), ...u16(h), 0, 8]));
+      for (let o = 0; o < enc.length; o += 255){
+        const c = enc.slice(o, o + 255); parts.push(Uint8Array.from([c.length, ...c]));
+      }
+      parts.push(Uint8Array.of(0));
+      btn.textContent = `GIF生成 ${i+1}/${N}`; await tick();
+    }
+    parts.push(Uint8Array.of(0x3B));
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob(parts, {type: 'image/gif'}));
+    a.download = `involute_${P.num}_${P.num2}_${P.alpha}.gif`;
+    a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+  } catch (e) {
+    console.error(e); alert('GIFの書き出しに失敗しました: ' + e.message);
+  } finally {
+    DPR = window.devicePixelRatio || 1; readParams();
+    phase = keep.phase; running = keep.running; last = null; exporting = false;
+    ids.forEach(i => $(i).disabled = false); btn.disabled = false; btn.textContent = 'save as GIF';
+  }
+}
+$('gif').onclick = saveGif;
+
+readParams();
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
