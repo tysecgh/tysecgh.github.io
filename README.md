@@ -1,6 +1,7 @@
 # tysecgh.github.io
 
 
-jstool/png2gifanime.html
-jstool/svg2pdf.html
+https://tysecgh.github.io/jstool/png2gifanime.html
+
+https://tysecgh.github.io/jstool/svg2pdf.html
 
