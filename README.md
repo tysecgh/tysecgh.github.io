@@ -6,6 +6,7 @@ tools
 
 [svg2pdf](https://tysecgh.github.io/jstool/svg2pdf.html)
 
+[stlviewer](https://tysecgh.github.io/jstool/stlview.html)
 
 toy
 
